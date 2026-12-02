@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.11.21-53">
+<meta name="app-version" content="2026.12.03-54">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#FFFDF9">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -983,26 +983,51 @@ function cafeStats(c){
   return { count: vs.length, rating: my || visitAvg, my, visitAvg, rated: rs.length, last: vs[0]?.date || '', lastVisit: vs[0], photos: vs.flatMap(v => v.photoIds||[]) };
 }
 
-/* 사진 줄이기: 원본 최대 1600px, 썸네일 360px */
-async function decodeImage(file){
-  try { return await createImageBitmap(file, {imageOrientation:'from-image'}); }
-  catch { const u = URL.createObjectURL(file); try { return await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = u; }); } finally { setTimeout(() => URL.revokeObjectURL(u), 0); } }
+/* 사진 줄이기: 원본 최대 1600px, 썸네일 360px
+   고른 즉시 줄여서 메모리에 들고 있음 → 저장 누를 때 원본 파일을 다시 못 읽는 문제(안드로이드) 방지 */
+async function decodeImage(file, max){
+  // 1) 바로 해독 2) 큰 사진은 해독하면서 줄이기 3) <img>로 해독
+  try { return await createImageBitmap(file, {imageOrientation:'from-image'}); } catch {}
+  if (max) { try { return await createImageBitmap(file, {imageOrientation:'from-image', resizeWidth: max, resizeQuality: 'high'}); } catch {} }
+  const u = URL.createObjectURL(file);
+  try { const i = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('decode')); i.src = u; }); try { await i.decode?.(); } catch {} return i; }
+  finally { setTimeout(() => URL.revokeObjectURL(u), 3000); }
 }
 function toJpeg(src, max, q){
-  const w = src.width, h = src.height, s = Math.min(1, max / Math.max(w, h));
-  const c = document.createElement('canvas'); c.width = Math.round(w*s); c.height = Math.round(h*s);
+  const w = src.width || src.naturalWidth, h = src.height || src.naturalHeight;
+  if (!w || !h) return Promise.reject(new Error('decode'));
+  const s = Math.min(1, max / Math.max(w, h));
+  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w*s)); c.height = Math.max(1, Math.round(h*s));
   c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
-  return new Promise(res => c.toBlob(b => res({ blob: b, canvas: c }), 'image/jpeg', q));
+  return new Promise((res, rej) => c.toBlob(b => b && b.size ? res({ blob: b, canvas: c }) : rej(new Error('encode')), 'image/jpeg', q));
 }
-async function savePhoto(file){
+async function shrinkPhoto(file){
+  let last;
+  for (const max of [1600, 1200, 800]) { // 메모리가 모자라면 더 작게 다시
+    let bmp;
+    try {
+      bmp = await decodeImage(file, max * 2);
+      const f = await toJpeg(bmp, max, .84);
+      const t = await toJpeg(f.canvas, 360, .8);
+      f.canvas.width = f.canvas.height = 0; t.canvas.width = t.canvas.height = 0;
+      return { full: f.blob, thumb: t.blob };
+    } catch (e) { last = e; if (e && e.name === 'NotReadableError') break; }
+    finally { try { bmp?.close?.(); } catch {} }
+  }
+  throw last || new Error('decode');
+}
+// 여러 장을 동시에 해독하면 메모리가 터져서 한 장씩 차례로
+let shrinkQ = Promise.resolve();
+const prepPhoto = file => { const job = shrinkQ.then(() => shrinkPhoto(file)); shrinkQ = job.catch(() => {}); job.catch(() => {}); return job; };
+const newPh = f => ({ file: f, url: URL.createObjectURL(f), prep: prepPhoto(f) });
+async function savePhoto(p){
+  const { full, thumb } = await (p.prep || prepPhoto(p.file || p));
   const id = uid();
-  const bmp = await decodeImage(file);
-  const f = await toJpeg(bmp, 1600, .84); bmp.close?.();
-  const t = await toJpeg(f.canvas, 360, .8);
-  const full = f.blob, thumb = t.blob;
   await DB.put('photos', {id, full, thumb, uploaded: false});
   return id;
 }
+const isQuota = e => e && (e.name === 'QuotaExceededError' || /quota|space|disk/i.test(e.message || ''));
+try { navigator.storage?.persist?.().catch(() => {}); } catch {}
 
 /* =========================================================
    테마
@@ -1701,7 +1726,7 @@ async function openVisitEditor(cafeId, visitId, pre){
   const c = cafes.find(x => x.id === cafeId);
   const v = visitId ? {...visits.find(x => x.id === visitId)} : { id: uid(), cafeId, date: todayStr(), rating: 0, menu: '', price: '', review: '', photoIds: [], createdAt: Date.now() };
   editingVisit = { data: v, isNew: !visitId, newPhotos: [], removed: [], base: visitId ? JSON.parse(JSON.stringify(v)) : null };
-  if (pre) { if (pre.date) v.date = pre.date; editingVisit.newPhotos = (pre.files || []).map(f => ({ file: f, url: URL.createObjectURL(f) })); }
+  if (pre) { if (pre.date) v.date = pre.date; editingVisit.newPhotos = (pre.files || []).map(f => f.prep ? { file: f.file, url: URL.createObjectURL(f.file), prep: f.prep } : newPh(f)); }
   $('#vTitle').textContent = c.name;
   $('#vBody').innerHTML = `
     <label class="f" style="margin-top:4px">사진</label><div class="addph" id="vPhotos"></div>
@@ -1762,7 +1787,7 @@ async function renderVisitPhotos(){
   });
 }
 $('#photoInput').onchange = e => {
-  for (const f of e.target.files) editingVisit.newPhotos.push({ file: f, url: URL.createObjectURL(f) });
+  for (const f of e.target.files) editingVisit.newPhotos.push(newPh(f));
   e.target.value = ''; renderVisitPhotos();
 };
 async function wxFetch(lat, lng, date){
@@ -1802,15 +1827,24 @@ $('#vSave').onclick = once(async () => {
   v.review = $('#vReview').value.trim();
   v.hideFriends = $('#vHide').classList.contains('on');
   if (ev.newPhotos.length) loading(true, `사진 ${ev.newPhotos.length}장 저장 중…`);
+  let badPh = 0;
+  while (ev.newPhotos.length) {
+    const p = ev.newPhotos[0];
+    try { v.photoIds.push(await savePhoto(p)); }
+    catch (err) {
+      if (isQuota(err)) { loading(false); toast('폰 저장 공간이 부족해요. 공간을 비우고 다시 저장해 주세요'); return; }
+      badPh++; console.warn('photo', err);
+    }
+    URL.revokeObjectURL(p.url); ev.newPhotos.shift();
+  }
   try {
-    while (ev.newPhotos.length) { const p = ev.newPhotos[0]; v.photoIds.push(await savePhoto(p.file)); URL.revokeObjectURL(p.url); ev.newPhotos.shift(); }
     for (const id of ev.removed) { await DB.del('photos', id); photoURL.delete(id); await tomb('photo', id, { vid: v.id }); }
     ev.removed = [];
     v.updatedAt = Date.now(); v.dirty = true;
     const saved = await mergeSave('visits', ev.base, v); Sync.soon();
     if (saved.clash) { await loadAll(); toast('그사이 다른 기기에서도 고쳐서, 겹친 부분은 골라 주세요'); }
     ev.saved = saved.rec;
-  } catch (err) { loading(false); toast('저장 공간이 부족하거나 사진을 읽지 못했어요'); return; }
+  } catch (err) { loading(false); console.warn('save', err); toast(isQuota(err) ? '폰 저장 공간이 부족해요. 공간을 비우고 다시 저장해 주세요' : `저장하지 못했어요. 다시 눌러 주세요 (${err?.name || '오류'})`); return; }
   loading(false);
   { const i = visits.findIndex(x => x.id === v.id); if (i >= 0) visits[i] = ev.saved || v; else visits.push(ev.saved || v); }
   wxFill(v).then(ok => { if (ok && $('#pDetail')?.classList.contains('open') && typeof detailId !== 'undefined' && detailId === v.cafeId) openDetail(v.cafeId); }).catch(() => {});
@@ -1818,7 +1852,7 @@ $('#vSave').onclick = once(async () => {
   if (wc && wc.wish) { if (await patchRec('cafes', wc.id, x => { if (!x.wish) return false; x.wish = false; })) { moved = true; Sync.soon(); } }
   { const cc = cafes.find(x => x.id === v.cafeId); if (cc && cc.nextTry && v.menu && v.menu.toLowerCase().includes(cc.nextTry.toLowerCase())) { await patchRec('cafes', cc.id, x => { x.nextTry = ''; }); Sync.soon(); } }
   if (moved) { try { localStorage.setItem('wishDone', (+localStorage.getItem('wishDone') || 0) + 1); } catch {} }
-  closePage('pVisit'); await refreshAll(); toast(moved ? '다녀왔어로 옮겼어요' : '기록했어요');
+  closePage('pVisit'); await refreshAll(); toast(badPh ? `기록했어요. 사진 ${badPh}장은 읽지 못해 빠졌어요 — 다시 추가해 주세요` : moved ? '다녀왔어로 옮겼어요' : '기록했어요');
   if (isOpen('pDetail')) openDetail(v.cafeId, true); else if (selectedId === v.cafeId) openSheet(v.cafeId);
 });
 async function deleteVisit(id){
@@ -2981,7 +3015,7 @@ async function startSnap(files){
   if (!date) { const d = new Date(Math.min(...files.map(f => f.lastModified || Date.now()))); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); date = d.toISOString().slice(0, 10); }
   let from = pos ? 'photo' : '';
   if (!pos && date === todayStr()) { try { await locate(false); } catch {} if (myPos) { pos = { ...myPos }; from = 'here'; } }
-  snap = { files: files.map(f => ({ file: f, url: URL.createObjectURL(f) })), date, pos, from };
+  snap = { files: files.map(f => ({ file: f, url: URL.createObjectURL(f), prep: prepPhoto(f) })), date, pos, from };
   loading(false);
   renderSnap();
   openPage('pSnap');
@@ -3037,7 +3071,7 @@ async function snapChoose(i){
     c = { id: uid(), kakaoId: p.id, name: p.place_name, address: p.address_name, roadAddress: p.road_address_name, lat: +p.y, lng: +p.x, kakaoUrl: p.place_url, phone: p.phone, category: p.category_name, tags: [], fav: false, memo: '', createdAt: Date.now(), updatedAt: Date.now(), dirty: true };
     await DB.put('cafes', c); cafes.push(c); Sync.soon(); await refreshPins();
   }
-  const pre = { date: $('#snapDate').value || snap.date, files: snap.files.map(f => f.file) };
+  const pre = { date: $('#snapDate').value || snap.date, files: snap.files.map(f => ({ file: f.file, prep: f.prep })) };
   snap.files.forEach(f => URL.revokeObjectURL(f.url)); snap = null;
   closePage('pSnap');
   await openVisitEditor(c.id, null, pre);
@@ -4234,7 +4268,7 @@ async function refreshAll(){
 /* =========================================================
    앱 업데이트 (홈 화면에 깔린 앱이 옛 화면을 붙잡고 있을 때)
    ========================================================= */
-const APP_VERSION = '2026.11.21-53'; // 고칠 때마다 올림
+const APP_VERSION = '2026.12.03-54'; // 고칠 때마다 올림
 // 새 버전 확인: 파일 맨 앞 2KB만 받아서 버전 표시만 읽음 (안 되면 전체를 받아 확인)
 async function latestVersion(){
   try {
