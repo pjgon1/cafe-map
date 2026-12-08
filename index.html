@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.08-58">
+<meta name="app-version" content="2026.12.08-59">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#FFFDF9">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,7 +13,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <!-- 보안: 아래 script-src 의 sha256 두 개는 이 파일 안 인라인 스크립트 두 덩어리의 해시. 스크립트를 고치면 해시도 다시 계산해서 바꿔야 앱이 열림 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-IPTHRSGmeYrNSOO3QK4KY36tTY/VnE+Mx7/hZB8FcZs=' 'sha256-rjzK8/rlUkudC4BKumJDq22JypUw5T7AG6aGsVK0kLA=' https://dapi.kakao.com https://*.kakaocdn.net https://*.daumcdn.net https://cdn.jsdelivr.net 'wasm-unsafe-eval'; connect-src 'self' https://wqzndhwuylzpgauoldpv.supabase.co wss://wqzndhwuylzpgauoldpv.supabase.co https://*.kakao.com https://*.kakaocdn.net https://*.daum.net https://*.daumcdn.net https://api.open-meteo.com https://archive-api.open-meteo.com https://cdn.jsdelivr.net https://fonts.googleapis.com https://fonts.gstatic.com; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; worker-src 'self' blob:; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-IPTHRSGmeYrNSOO3QK4KY36tTY/VnE+Mx7/hZB8FcZs=' 'sha256-l+MLvCxSS+zBQcb+ctO8REzoNmddD+VuyRHJNOHvz1s=' https://dapi.kakao.com https://*.kakaocdn.net https://*.daumcdn.net https://cdn.jsdelivr.net 'wasm-unsafe-eval'; connect-src 'self' https://wqzndhwuylzpgauoldpv.supabase.co wss://wqzndhwuylzpgauoldpv.supabase.co https://*.kakao.com https://*.kakaocdn.net https://*.daum.net https://*.daumcdn.net https://api.open-meteo.com https://archive-api.open-meteo.com https://cdn.jsdelivr.net https://fonts.googleapis.com https://fonts.gstatic.com; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; worker-src 'self' blob:; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <title>커피로그</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -182,10 +182,15 @@ body.sharemode .view{bottom:0}
 .chips{display:flex;gap:6px;overflow-x:auto;padding:10px 0 4px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
 #scanGo:disabled{opacity:.45}
-#scanWrap{flex:none;position:relative;touch-action:none;user-select:none;-webkit-user-select:none;align-self:center;max-width:100%;line-height:0;border-radius:10px;overflow:hidden;border:1px solid var(--line)}
+#scanWrap{flex:none;position:relative;touch-action:none;user-select:none;-webkit-user-select:none;align-self:center;max-width:100%;line-height:0;border-radius:10px;overflow:visible;border:1px solid var(--line);margin:12px 0}
 #scanImg{display:block;max-width:100%;max-height:62vh;width:auto;height:auto;pointer-events:none;-webkit-user-drag:none}
 .sbox{position:absolute;display:none;border:2.5px solid var(--acc);background:color-mix(in srgb,var(--acc) 18%,transparent);border-radius:4px;pointer-events:none}
 .sbox span{position:absolute;left:-2px;top:-20px;font-size:11px;line-height:18px;padding:0 6px;border-radius:6px 6px 0 0;color:#fff;background:var(--acc)}
+.sbox i{position:absolute;width:18px;height:18px;border-radius:50%;background:#fff;border:2.5px solid var(--acc);pointer-events:auto;touch-action:none}
+.sbox i::after{content:'';position:absolute;inset:-12px}
+.sbox i[data-c="nw"]{left:-10px;top:-10px}.sbox i[data-c="ne"]{right:-10px;top:-10px}
+.sbox i[data-c="sw"]{left:-10px;bottom:-10px}.sbox i[data-c="se"]{right:-10px;bottom:-10px}
+.sbox.p i{border-color:#3d8b5a}
 .sbox.p{border-color:#3d8b5a;background:rgba(61,139,90,.18)}
 .sbox.p span{background:#3d8b5a}
 .chip.scanp.on{background:#3d8b5a;border-color:#3d8b5a;color:#fff}
@@ -625,8 +630,8 @@ textarea.inp{min-height:110px;resize:vertical;line-height:1.6}
   </div>
   <div class="body" style="display:flex;flex-direction:column;gap:10px">
     <div style="display:flex;gap:8px"><button class="chip scanm" id="scanModeM">① 메뉴 표시</button><button class="chip scanp" id="scanModeP">② 가격 표시</button></div>
-    <p class="small" id="scanTip" style="margin:0;line-height:1.6;min-height:3.2em"></p>
-    <div id="scanWrap"><img id="scanImg" alt="영수증"><div class="sbox m" id="scanBoxM"><span>메뉴</span></div><div class="sbox p" id="scanBoxP"><span>가격</span></div></div>
+    <p class="small" id="scanTip" style="margin:0;line-height:1.6;min-height:4.8em"></p>
+    <div id="scanWrap"><img id="scanImg" alt="영수증"><div class="sbox m" id="scanBoxM"><span>메뉴</span><i data-c="nw"></i><i data-c="ne"></i><i data-c="sw"></i><i data-c="se"></i></div><div class="sbox p" id="scanBoxP"><span>가격</span><i data-c="nw"></i><i data-c="ne"></i><i data-c="sw"></i><i data-c="se"></i></div></div>
     <button class="btn" id="scanGo" style="flex:none">표시한 부분 읽기</button>
     <button class="textbtn" id="scanAuto" style="align-self:center">표시 안 하고 알아서 전부 읽기</button>
   </div>
@@ -1922,9 +1927,8 @@ function priceFromText(t){
 }
 async function ocrRegion(img, r){
   const w = await ocrReady();
-  // 손가락 표시는 대충이라 위아래·좌우로 조금 넉넉하게 읽음
-  const padY = Math.max(0.012, r.h * 0.25), padX = 0.015;
-  const x0 = Math.max(0, r.x - padX), y0 = Math.max(0, r.y - padY), x1 = Math.min(1, r.x + r.w + padX), y1 = Math.min(1, r.y + r.h + padY);
+  // 표시한 범위 그대로 읽음
+  const x0 = Math.max(0, r.x), y0 = Math.max(0, r.y), x1 = Math.min(1, r.x + r.w), y1 = Math.min(1, r.y + r.h);
   const rect = { left: Math.round(x0 * img.w), top: Math.round(y0 * img.h), width: Math.round((x1 - x0) * img.w), height: Math.round((y1 - y0) * img.h) };
   if (rect.width < 8 || rect.height < 8) return '';
   const { data } = await w.recognize(img, { rectangle: rect });
@@ -1952,17 +1956,37 @@ function drawScan(){
     if (b) Object.assign(el.style, { left: b.x * 100 + '%', top: b.y * 100 + '%', width: b.w * 100 + '%', height: b.h * 100 + '%' });
   }
   $('#scanModeM').classList.toggle('on', st.mode === 'm'); $('#scanModeP').classList.toggle('on', st.mode === 'p');
-  $('#scanTip').textContent = st.mode === 'm' ? '메뉴 이름이 있는 부분을 손가락으로 끌어서 표시해 주세요 (여러 줄이면 한꺼번에)' : '가격 부분을 끌어서 표시해 주세요 (합계 한 줄이나 금액 줄들)';
+  $('#scanTip').textContent = (st.mode === 'm' ? '메뉴 이름이 있는 부분을 손가락으로 끌어서 표시해 주세요 (여러 줄이면 한꺼번에).' : '가격 부분을 끌어서 표시해 주세요 (합계 한 줄이나 금액 줄들).') + ' 동그라미를 끌면 크기를, 상자 안을 끌면 위치를 바꿔요';
   $('#scanGo').disabled = !st.box.m && !st.box.p;
 }
 function scanDone(r){ const st = scanState; if (!st) return; scanState = null; closePage('pScan'); setTimeout(() => URL.revokeObjectURL(st.url), 500); st.resolve(r); }
 {
-  const wrap = $('#scanWrap'); let start = null;
+  const wrap = $('#scanWrap'); let drag = null;
   const pt = e => { const r = wrap.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) }; };
-  wrap.addEventListener('pointerdown', e => { if (!scanState) return; e.preventDefault(); wrap.setPointerCapture(e.pointerId); start = pt(e); scanState.box[scanState.mode] = { x: start.x, y: start.y, w: 0, h: 0 }; drawScan(); });
-  wrap.addEventListener('pointermove', e => { if (!start || !scanState) return; const p = pt(e); scanState.box[scanState.mode] = { x: Math.min(start.x, p.x), y: Math.min(start.y, p.y), w: Math.abs(p.x - start.x), h: Math.abs(p.y - start.y) }; drawScan(); });
-  const end = () => { if (!start || !scanState) return; start = null; const st = scanState, b = st.box[st.mode];
-    if (!b || b.w < 0.02 || b.h < 0.01) st.box[st.mode] = null; else if (st.mode === 'm' && !st.box.p) st.mode = 'p';
+  const norm = (x0, y0, x1, y1) => ({ x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0) });
+  wrap.addEventListener('pointerdown', e => {
+    const st = scanState; if (!st) return; e.preventDefault(); wrap.setPointerCapture(e.pointerId);
+    const p = pt(e), h = e.target.closest('[data-c]');
+    if (h) { // 모서리 손잡이: 반대쪽 모서리를 고정하고 크기 조절
+      const k = h.parentElement.id === 'scanBoxM' ? 'm' : 'p', b = st.box[k]; st.mode = k;
+      const c = h.dataset.c, fx = c.includes('w') ? b.x + b.w : b.x, fy = c.includes('n') ? b.y + b.h : b.y;
+      drag = { type: 'size', k, fx, fy };
+    } else {
+      const b = st.box[st.mode];
+      if (b && p.x > b.x && p.x < b.x + b.w && p.y > b.y && p.y < b.y + b.h) drag = { type: 'move', k: st.mode, ox: p.x - b.x, oy: p.y - b.y };
+      else { drag = { type: 'new', k: st.mode, fx: p.x, fy: p.y }; st.box[st.mode] = { x: p.x, y: p.y, w: 0, h: 0 }; }
+    }
+    drawScan();
+  });
+  wrap.addEventListener('pointermove', e => {
+    const st = scanState; if (!drag || !st) return; const p = pt(e);
+    if (drag.type === 'move') { const b = st.box[drag.k]; b.x = Math.min(1 - b.w, Math.max(0, p.x - drag.ox)); b.y = Math.min(1 - b.h, Math.max(0, p.y - drag.oy)); }
+    else st.box[drag.k] = norm(drag.fx, drag.fy, p.x, p.y);
+    drawScan();
+  });
+  const end = () => { const st = scanState; if (!drag || !st) return; const k = drag.k, isNew = drag.type === 'new'; drag = null;
+    const b = st.box[k];
+    if (!b || b.w < 0.02 || b.h < 0.01) st.box[k] = null; else if (isNew && k === 'm' && !st.box.p) st.mode = 'p';
     drawScan(); };
   wrap.addEventListener('pointerup', end); wrap.addEventListener('pointercancel', end);
   $('#scanModeM').onclick = () => { scanState.mode = 'm'; drawScan(); };
@@ -4485,7 +4509,7 @@ async function refreshAll(){
 /* =========================================================
    앱 업데이트 (홈 화면에 깔린 앱이 옛 화면을 붙잡고 있을 때)
    ========================================================= */
-const APP_VERSION = '2026.12.08-58'; // 고칠 때마다 올림
+const APP_VERSION = '2026.12.08-59'; // 고칠 때마다 올림
 // 새 버전 확인: 파일 맨 앞 2KB만 받아서 버전 표시만 읽음 (안 되면 전체를 받아 확인)
 async function latestVersion(){
   try {
