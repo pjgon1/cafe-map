@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.03-54">
+<meta name="app-version" content="2026.12.08-55">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#FFFDF9">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,7 +13,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <!-- 보안: 아래 script-src 의 sha256 두 개는 이 파일 안 인라인 스크립트 두 덩어리의 해시. 스크립트를 고치면 해시도 다시 계산해서 바꿔야 앱이 열림 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-IPTHRSGmeYrNSOO3QK4KY36tTY/VnE+Mx7/hZB8FcZs=' 'sha256-/SLuxkFciOCLMvydxgoRoYvpMtnbUFK5sV24qBalu9s=' https://dapi.kakao.com https://*.kakaocdn.net https://*.daumcdn.net https://cdn.jsdelivr.net; connect-src 'self' https://wqzndhwuylzpgauoldpv.supabase.co wss://wqzndhwuylzpgauoldpv.supabase.co https://*.kakao.com https://*.kakaocdn.net https://*.daum.net https://*.daumcdn.net https://api.open-meteo.com https://archive-api.open-meteo.com https://cdn.jsdelivr.net https://fonts.googleapis.com https://fonts.gstatic.com; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; worker-src 'self'; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-IPTHRSGmeYrNSOO3QK4KY36tTY/VnE+Mx7/hZB8FcZs=' 'sha256-QUzHrx17vP27on5Jcg0dE5VffZxi6s5DpPbg1OlVjtw=' https://dapi.kakao.com https://*.kakaocdn.net https://*.daumcdn.net https://cdn.jsdelivr.net 'wasm-unsafe-eval'; connect-src 'self' https://wqzndhwuylzpgauoldpv.supabase.co wss://wqzndhwuylzpgauoldpv.supabase.co https://*.kakao.com https://*.kakaocdn.net https://*.daum.net https://*.daumcdn.net https://api.open-meteo.com https://archive-api.open-meteo.com https://cdn.jsdelivr.net https://fonts.googleapis.com https://fonts.gstatic.com; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; worker-src 'self' blob:; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <title>커피로그</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -181,6 +181,8 @@ body.sharemode .view{bottom:0}
 .searchbar svg{width:20px;height:20px;color:var(--sub);flex:none}
 .chips{display:flex;gap:6px;overflow-x:auto;padding:10px 0 4px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
+.scanbtn{flex:none;width:44px;height:44px;border-radius:12px;border:1.5px solid var(--line);background:var(--soft);color:var(--acc);display:flex;align-items:center;justify-content:center;padding:0}
+.scanbtn svg{width:22px;height:22px}
 .menusug{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}
 .menusug:empty{display:none}
 .menusug .small{width:100%}
@@ -1726,29 +1728,64 @@ async function openVisitEditor(cafeId, visitId, pre){
   const c = cafes.find(x => x.id === cafeId);
   const v = visitId ? {...visits.find(x => x.id === visitId)} : { id: uid(), cafeId, date: todayStr(), rating: 0, menu: '', price: '', review: '', photoIds: [], createdAt: Date.now() };
   editingVisit = { data: v, isNew: !visitId, newPhotos: [], removed: [], base: visitId ? JSON.parse(JSON.stringify(v)) : null };
+  // 새 방문이면 이 가게 지난번 메뉴로 미리 채움 (가격은 아래에서 메뉴에 맞춰 자동 계산)
+  const lastV = !visitId ? visitsOf(cafeId).find(x => (x.menu || '').trim()) : null;
+  if (lastV) v.menu = lastV.menu;
   if (pre) { if (pre.date) v.date = pre.date; editingVisit.newPhotos = (pre.files || []).map(f => f.prep ? { file: f.file, url: URL.createObjectURL(f.file), prep: f.prep } : newPh(f)); }
   $('#vTitle').textContent = c.name;
   $('#vBody').innerHTML = `
     <label class="f" style="margin-top:4px">사진</label><div class="addph" id="vPhotos"></div>
     <label class="f">이번 방문 별점</label><div class="starpick" id="vStars">${[1,2,3,4,5].map(n => `<button data-n="${n}" aria-label="${n}점">★</button>`).join('')}</div>
     <label class="f">언제 갔어요?</label><input class="inp" type="date" id="vDate" value="${esc(v.date)}">
-    <label class="f">뭐 먹었어요?</label><input class="inp" id="vMenu" value="${esc(v.menu)}" placeholder="아인슈페너, 바스크치즈케이크" autocomplete="off"><div class="menusug" id="vMenuSug"></div>
+    <label class="f">뭐 먹었어요?</label><div style="display:flex;gap:8px;align-items:center"><input class="inp" id="vMenu" value="${esc(v.menu)}" placeholder="아인슈페너, 바스크치즈케이크" autocomplete="off" style="flex:1;min-width:0"><button type="button" class="scanbtn" id="vScan" aria-label="영수증 사진으로 메뉴·가격 채우기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 21z"/><path d="M9 8h6M9 11.5h6M9 15h3"/></svg></button></div><input type="file" id="vScanFile" accept="image/*" hidden>${lastV ? `<div class="small" id="vMenuAuto" style="margin-top:6px">지난번(${esc(fmtDate(lastV.date))}) 메뉴로 채웠어요 <button class="textbtn" id="vMenuClear" type="button">지우기</button></div>` : ''}<div class="menusug" id="vMenuSug"></div>
     ${c.nextTry ? `<div class="small" style="margin-top:6px">${IC.cake} 다음엔 이거: ${esc(c.nextTry)} <button class="textbtn" id="vUseNext" type="button">메뉴에 넣기</button></div>` : ''}
-    <label class="f">얼마 썼어요?</label><input class="inp" id="vPrice" inputmode="numeric" value="${v.price?Number(v.price).toLocaleString('ko-KR'):''}" placeholder="13,500">
+    <label class="f">얼마 썼어요?</label><input class="inp" id="vPrice" inputmode="numeric" value="${v.price?Number(v.price).toLocaleString('ko-KR'):''}" placeholder="13,500"><div class="small" id="vPriceHint" style="margin-top:6px"></div>
     <label class="f">후기</label><textarea class="inp" id="vReview" placeholder="맛, 분위기, 자리, 웨이팅… 생각나는 대로">${esc(v.review)}</textarea>
     <div class="toggle"><div>${IC.lock} 이 방문은 친구에게 숨기기<div class="small">켜면 친구 화면에 이 방문 기록만 안 보여요</div></div><button class="sw ${v.hideFriends?'on':''}" id="vHide" aria-label="친구에게 숨기기"></button></div>
     ${visitId ? `<div class="sec"><button class="btn danger" id="vDel" style="width:100%">이 방문 기록 삭제</button></div>` : ''}`;
   setStars(v.rating);
   $('#vStars').onclick = e => { const b = e.target.closest('button'); if (!b) return; const n = +b.dataset.n; editingVisit.data.rating = editingVisit.data.rating === n ? 0 : n; setStars(editingVisit.data.rating); };
-  $('#vPrice').oninput = e => { const n = e.target.value.replace(/[^\d]/g,''); e.target.value = n ? Number(n).toLocaleString('ko-KR') : ''; };
+  $('#vPrice').oninput = e => { const n = e.target.value.replace(/[^\d]/g,''); e.target.value = n ? Number(n).toLocaleString('ko-KR') : ''; priceAuto = false; $('#vPriceHint').textContent = ''; };
   $('#vHide').onclick = e => e.currentTarget.classList.toggle('on');
   if (visitId) $('#vDel').onclick = () => deleteVisit(visitId);
-  if ($('#vUseNext')) $('#vUseNext').onclick = () => { const m = $('#vMenu'); m.value = m.value.trim() ? m.value.trim() + ', ' + c.nextTry : c.nextTry; drawMenuSug(); };
+  if ($('#vUseNext')) $('#vUseNext').onclick = () => { const m = $('#vMenu'); m.value = m.value.trim() ? m.value.trim() + ', ' + c.nextTry : c.nextTry; drawMenuSug(); fillPrice(); };
   // 메뉴 자동완성: 이 가게에서 예전에 먹은 메뉴를 하나씩 (자주 먹은 순)
   const SEP = /[,，\/]/, split = t => (t || '').split(SEP).map(x => x.trim()).filter(Boolean);
   const freq = new Map();
   visitsOf(c.id).filter(x => x.id !== visitId).forEach(x => new Set(split(x.menu)).forEach(m => freq.set(m, (freq.get(m) || 0) + 1)));
   const past = [...freq.entries()].sort((a, b) => b[1] - a[1]).map(([m]) => m);
+  // 가격 자동 계산: 이 가게 예전 기록에서 메뉴별 가격을 배움 (최근 것 우선)
+  //  1) 메뉴 하나만 적은 방문 → 그 메뉴 가격  2) 여러 개 중 하나만 모르면 총액에서 빼서 계산  3) 똑같은 조합은 그때 총액
+  const pv = visitsOf(c.id).filter(x => x.id !== visitId && +x.price > 0), unit = new Map(), combo = new Map();
+  const ckey = items => items.map(x => x.toLowerCase()).sort().join('|');
+  pv.forEach(x => { const it = split(x.menu); if (!it.length) return; if (!combo.has(ckey(it))) combo.set(ckey(it), +x.price); if (it.length === 1 && !unit.has(it[0])) unit.set(it[0], +x.price); });
+  pv.forEach(x => { const it = split(x.menu); const un = it.filter(m => !unit.has(m)); if (it.length > 1 && un.length === 1 && new Set(it).size === it.length) { const rest = +x.price - it.filter(m => unit.has(m)).reduce((a, m) => a + unit.get(m), 0); if (rest > 0) unit.set(un[0], rest); } });
+  let priceAuto = !v.price;
+  const fillPrice = () => {
+    if (!priceAuto) return;
+    const it = split($('#vMenu').value), inp = $('#vPrice'), hint = $('#vPriceHint');
+    let total = null, how = '';
+    if (it.length && combo.has(ckey(it))) { total = combo.get(ckey(it)); how = '예전에 똑같이 먹었을 때 가격'; }
+    else if (it.length && it.every(m => unit.has(m))) { total = it.reduce((a, m) => a + unit.get(m), 0); how = it.map(m => `${m} ${unit.get(m).toLocaleString('ko-KR')}`).join(' + '); }
+    inp.value = total ? total.toLocaleString('ko-KR') : '';
+    hint.textContent = total ? `자동: ${how} (직접 고치면 그대로 둬요)` : (it.some(m => !unit.has(m)) && it.some(m => unit.has(m)) ? '가격을 모르는 메뉴가 있어서 비워뒀어요' : '');
+  };
+  $('#vMenu').addEventListener('input', fillPrice);
+  $('#vScan').onclick = () => $('#vScanFile').click();
+  $('#vScanFile').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    loading(true, '영수증 읽는 중… (처음 한 번은 글자 데이터를 받느라 조금 걸려요)');
+    try {
+      const r = await receiptOCR(f, pct => loading(true, `영수증 읽는 중… ${pct}%`));
+      loading(false);
+      if (!r.menu && !r.price) { toast('영수증에서 메뉴를 찾지 못했어요. 밝은 곳에서 영수증만 꽉 차게 찍어 주세요'); return; }
+      if (r.menu) { $('#vMenu').value = r.menu; $('#vMenuAuto')?.remove(); drawMenuSug(); }
+      if (r.price) { $('#vPrice').value = r.price.toLocaleString('ko-KR'); priceAuto = false; }
+      else fillPrice();
+      $('#vPriceHint').textContent = `영수증에서 읽었어요${r.total ? ` (합계 ${r.total.toLocaleString('ko-KR')}원)` : ''}. 틀린 데가 있으면 고쳐 주세요`;
+    } catch (err) { loading(false); console.warn('ocr', err); toast(navigator.onLine === false ? '처음 한 번은 인터넷이 필요해요' : '영수증을 읽지 못했어요. 다시 찍어 주세요'); }
+  };
+  if ($('#vMenuClear')) $('#vMenuClear').onclick = () => { $('#vMenu').value = ''; $('#vMenuAuto').remove(); drawMenuSug(); fillPrice(); $('#vMenu').focus(); };
   const drawMenuSug = () => {
     const box = $('#vMenuSug'); if (!box) return;
     const val = $('#vMenu').value, parts = val.split(SEP), cur = parts[parts.length - 1].trim().toLowerCase();
@@ -1764,11 +1801,76 @@ async function openVisitEditor(cafeId, visitId, pre){
     const sep = (head.match(/[,，\/]\s*$/) || [', '])[0].trim() === '/' ? ' / ' : ', ';
     inp.value = (head ? head.replace(/\s*$/, '') + ' ' : '') + b.dataset.m + sep;
     inp.value = inp.value.replace(/^\s+/, '');
-    drawMenuSug(); inp.focus();
+    drawMenuSug(); fillPrice(); inp.focus();
   };
-  drawMenuSug();
+  drawMenuSug(); fillPrice();
   await renderVisitPhotos();
   openPage('pVisit');
+}
+/* 영수증 읽기 (폰 안에서만 처리, 사진은 어디로도 보내지 않음)
+   Tesseract.js(한국어)를 처음 쓸 때만 받아옴 (약 5MB, 이후엔 저장된 것 사용) */
+const TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/';
+let tessP = null, ocrWorker = null, ocrProg = null;
+function loadTess(){
+  if (window.Tesseract) return Promise.resolve();
+  if (tessP) return tessP;
+  tessP = new Promise((res, rej) => {
+    const sc = document.createElement('script');
+    sc.src = TESS + 'tesseract.min.js'; sc.integrity = 'sha384-2BQ3U3OdKOb0Uczxqr41I9UvZkzr4V9Hv8uSzMMZAlmhsFClvdZX5wi5fDCzG+tM'; sc.crossOrigin = 'anonymous';
+    sc.onload = res; sc.onerror = () => { tessP = null; rej(new Error('tess load')); };
+    document.head.appendChild(sc);
+  });
+  return tessP;
+}
+// 인식 잘 되게: 방향 바로잡고, 적당한 크기로, 흑백·대비 올리기
+async function prepReceipt(file){
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const long = Math.max(bmp.width, bmp.height), sc = long > 2200 ? 2200 / long : long < 1000 ? 1000 / long : 1;
+  const w = Math.round(bmp.width * sc), h = Math.round(bmp.height * sc);
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const ctx = cv.getContext('2d'); ctx.drawImage(bmp, 0, 0, w, h); bmp.close?.();
+  const im = ctx.getImageData(0, 0, w, h), d = im.data, hist = new Uint32Array(256);
+  for (let i = 0; i < d.length; i += 4) { const g = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000 | 0; d[i] = g; hist[g]++; }
+  const n = w * h; let lo = 0, hi = 255, acc = 0;
+  for (; lo < 255; lo++) { acc += hist[lo]; if (acc > n * 0.02) break; }
+  acc = 0; for (; hi > 0; hi--) { acc += hist[hi]; if (acc > n * 0.02) break; }
+  const k = 255 / Math.max(1, hi - lo);
+  for (let i = 0; i < d.length; i += 4) { const g = Math.max(0, Math.min(255, (d[i] - lo) * k)); d[i] = d[i + 1] = d[i + 2] = g; }
+  ctx.putImageData(im, 0, 0);
+  return await new Promise(r => cv.toBlob(r, 'image/png'));
+}
+// 영수증 글자 → 메뉴·가격 (합계 줄이 있으면 합계, 없으면 메뉴 금액 합)
+function parseReceipt(text){
+  const SKIP = /(합\s*계|총\s*액|총\s*금\s*액|결\s*제|받을|받은|거스름|부\s*가\s*세|과\s*세|면\s*세|공급가|vat|카드|현금|승인|할\s*인|포인트|적립|사업자|대표|전화|tel|주소|영수증|일시|날짜|주문번호|pos|테이블|단가|수량|금액|상품명|품명|봉사료|cash|card|total|합\s*산|잔\s*액|번호|매장|가맹|no\.)/i;
+  const TOTAL = /(합\s*계|총\s*액|총\s*금\s*액|결제\s*금액|받을\s*금액|판매\s*총액|청구\s*금액|total)/i;
+  const num = t => +t.replace(/[^\d]/g, ''), amtRe = /\d{1,3}(?:[,.]\d{3})+|\d{3,7}/g;
+  const items = []; let total = 0;
+  for (const raw of text.split(/\n/)) {
+    const line = raw.replace(/[|_~=*#"'`]/g, ' ').replace(/\s+/g, ' ').trim(); if (!line) continue;
+    const nums = (line.match(amtRe) || []).map(num).filter(x => x >= 100 && x < 10000000);
+    if (TOTAL.test(line)) { if (nums.length && !total) total = nums[nums.length - 1]; continue; }
+    if (SKIP.test(line) || !nums.length) continue;
+    let name = line.replace(/^[\d\s.\-)\]]+/, '').split(/\s*\d/)[0].trim();
+    if (/^(?:[가-힣]\s){2,}[가-힣]$/.test(name)) name = name.replace(/\s/g, ''); // "아 메 리 카 노" → "아메리카노"
+    name = name.replace(/[^가-힣a-zA-Z0-9()\s&+]/g, '').replace(/\s+/g, ' ').trim();
+    if (!/[가-힣]{2,}|[a-zA-Z]{3,}/.test(name) || name.length > 30) continue;
+    items.push({ name, amount: nums[nums.length - 1] });
+  }
+  const sum = items.reduce((a, x) => a + x.amount, 0);
+  return { items, total, price: total || sum, menu: [...new Set(items.map(x => x.name))].join(', ') };
+}
+async function receiptOCR(file, onPct){
+  ocrProg = onPct;
+  const img = await prepReceipt(file);
+  await loadTess();
+  if (!ocrWorker) ocrWorker = await Tesseract.createWorker('kor', 1, {
+    workerPath: TESS + 'worker.min.js',
+    corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@7.0.0',
+    langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/kor@1.0.0/4.0.0_best_int',
+    logger: m => { if (ocrProg && m.status === 'recognizing text') ocrProg(Math.round(m.progress * 100)); },
+  });
+  const { data } = await ocrWorker.recognize(img);
+  return parseReceipt(data.text || '');
 }
 function setStars(n){ document.querySelectorAll('#vStars button').forEach(b => b.classList.toggle('on', +b.dataset.n <= n)); }
 async function renderVisitPhotos(){
@@ -4268,7 +4370,7 @@ async function refreshAll(){
 /* =========================================================
    앱 업데이트 (홈 화면에 깔린 앱이 옛 화면을 붙잡고 있을 때)
    ========================================================= */
-const APP_VERSION = '2026.12.03-54'; // 고칠 때마다 올림
+const APP_VERSION = '2026.12.08-55'; // 고칠 때마다 올림
 // 새 버전 확인: 파일 맨 앞 2KB만 받아서 버전 표시만 읽음 (안 되면 전체를 받아 확인)
 async function latestVersion(){
   try {
