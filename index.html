@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.08-57">
+<meta name="app-version" content="2026.12.08-58">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#FFFDF9">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,7 +13,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <!-- 보안: 아래 script-src 의 sha256 두 개는 이 파일 안 인라인 스크립트 두 덩어리의 해시. 스크립트를 고치면 해시도 다시 계산해서 바꿔야 앱이 열림 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-IPTHRSGmeYrNSOO3QK4KY36tTY/VnE+Mx7/hZB8FcZs=' 'sha256-GoKUyxYPVUsaBpDqry0R4FMemsmkKPNbNxvIaIL9NAw=' https://dapi.kakao.com https://*.kakaocdn.net https://*.daumcdn.net https://cdn.jsdelivr.net 'wasm-unsafe-eval'; connect-src 'self' https://wqzndhwuylzpgauoldpv.supabase.co wss://wqzndhwuylzpgauoldpv.supabase.co https://*.kakao.com https://*.kakaocdn.net https://*.daum.net https://*.daumcdn.net https://api.open-meteo.com https://archive-api.open-meteo.com https://cdn.jsdelivr.net https://fonts.googleapis.com https://fonts.gstatic.com; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; worker-src 'self' blob:; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-IPTHRSGmeYrNSOO3QK4KY36tTY/VnE+Mx7/hZB8FcZs=' 'sha256-rjzK8/rlUkudC4BKumJDq22JypUw5T7AG6aGsVK0kLA=' https://dapi.kakao.com https://*.kakaocdn.net https://*.daumcdn.net https://cdn.jsdelivr.net 'wasm-unsafe-eval'; connect-src 'self' https://wqzndhwuylzpgauoldpv.supabase.co wss://wqzndhwuylzpgauoldpv.supabase.co https://*.kakao.com https://*.kakaocdn.net https://*.daum.net https://*.daumcdn.net https://api.open-meteo.com https://archive-api.open-meteo.com https://cdn.jsdelivr.net https://fonts.googleapis.com https://fonts.gstatic.com; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; worker-src 'self' blob:; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <title>커피로그</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -181,7 +181,8 @@ body.sharemode .view{bottom:0}
 .searchbar svg{width:20px;height:20px;color:var(--sub);flex:none}
 .chips{display:flex;gap:6px;overflow-x:auto;padding:10px 0 4px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
-#scanWrap{position:relative;touch-action:none;user-select:none;-webkit-user-select:none;align-self:center;max-width:100%;line-height:0;border-radius:10px;overflow:hidden;border:1px solid var(--line)}
+#scanGo:disabled{opacity:.45}
+#scanWrap{flex:none;position:relative;touch-action:none;user-select:none;-webkit-user-select:none;align-self:center;max-width:100%;line-height:0;border-radius:10px;overflow:hidden;border:1px solid var(--line)}
 #scanImg{display:block;max-width:100%;max-height:62vh;width:auto;height:auto;pointer-events:none;-webkit-user-drag:none}
 .sbox{position:absolute;display:none;border:2.5px solid var(--acc);background:color-mix(in srgb,var(--acc) 18%,transparent);border-radius:4px;pointer-events:none}
 .sbox span{position:absolute;left:-2px;top:-20px;font-size:11px;line-height:18px;padding:0 6px;border-radius:6px 6px 0 0;color:#fff;background:var(--acc)}
@@ -624,9 +625,9 @@ textarea.inp{min-height:110px;resize:vertical;line-height:1.6}
   </div>
   <div class="body" style="display:flex;flex-direction:column;gap:10px">
     <div style="display:flex;gap:8px"><button class="chip scanm" id="scanModeM">① 메뉴 표시</button><button class="chip scanp" id="scanModeP">② 가격 표시</button></div>
-    <p class="small" id="scanTip" style="margin:0;line-height:1.6"></p>
+    <p class="small" id="scanTip" style="margin:0;line-height:1.6;min-height:3.2em"></p>
     <div id="scanWrap"><img id="scanImg" alt="영수증"><div class="sbox m" id="scanBoxM"><span>메뉴</span></div><div class="sbox p" id="scanBoxP"><span>가격</span></div></div>
-    <button class="btn" id="scanGo">표시한 부분 읽기</button>
+    <button class="btn" id="scanGo" style="flex:none">표시한 부분 읽기</button>
     <button class="textbtn" id="scanAuto" style="align-self:center">표시 안 하고 알아서 전부 읽기</button>
   </div>
 </div>
@@ -1803,6 +1804,7 @@ async function openVisitEditor(cafeId, visitId, pre){
       else fillPrice();
       $('#vPriceHint').textContent = `영수증에서 읽었어요${r.total ? ` (합계 ${r.total.toLocaleString('ko-KR')}원)` : ''}. 틀린 데가 있으면 고쳐 주세요`;
       if (r.picked && !r.menu) $('#vPriceHint').textContent = '영수증에서 가격만 읽었어요. 틀린 데가 있으면 고쳐 주세요';
+      if (r.picked && r.menu && !r.price) $('#vPriceHint').textContent = ($('#vPrice').value ? '가격은 영수증에서 못 읽어서 예전 기록으로 채웠어요' : '가격은 영수증에서 못 읽었어요. 가격 부분을 넉넉히 다시 표시하거나 직접 적어 주세요');
     } catch (err) { loading(false); console.warn('ocr', err); toast(navigator.onLine === false ? '처음 한 번은 인터넷이 필요해요' : '영수증을 읽지 못했어요. 다시 찍어 주세요'); }
   };
   if ($('#vMenuClear')) $('#vMenuClear').onclick = () => { $('#vMenu').value = ''; $('#vMenuAuto').remove(); drawMenuSug(); fillPrice(); $('#vMenu').focus(); };
@@ -1920,7 +1922,10 @@ function priceFromText(t){
 }
 async function ocrRegion(img, r){
   const w = await ocrReady();
-  const rect = { left: Math.max(0, Math.round(r.x * img.w)), top: Math.max(0, Math.round(r.y * img.h)), width: Math.round(r.w * img.w), height: Math.round(r.h * img.h) };
+  // 손가락 표시는 대충이라 위아래·좌우로 조금 넉넉하게 읽음
+  const padY = Math.max(0.012, r.h * 0.25), padX = 0.015;
+  const x0 = Math.max(0, r.x - padX), y0 = Math.max(0, r.y - padY), x1 = Math.min(1, r.x + r.w + padX), y1 = Math.min(1, r.y + r.h + padY);
+  const rect = { left: Math.round(x0 * img.w), top: Math.round(y0 * img.h), width: Math.round((x1 - x0) * img.w), height: Math.round((y1 - y0) * img.h) };
   if (rect.width < 8 || rect.height < 8) return '';
   const { data } = await w.recognize(img, { rectangle: rect });
   return data.text || '';
@@ -4480,7 +4485,7 @@ async function refreshAll(){
 /* =========================================================
    앱 업데이트 (홈 화면에 깔린 앱이 옛 화면을 붙잡고 있을 때)
    ========================================================= */
-const APP_VERSION = '2026.12.08-57'; // 고칠 때마다 올림
+const APP_VERSION = '2026.12.08-58'; // 고칠 때마다 올림
 // 새 버전 확인: 파일 맨 앞 2KB만 받아서 버전 표시만 읽음 (안 되면 전체를 받아 확인)
 async function latestVersion(){
   try {
