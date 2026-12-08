@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="2026.12.08-60">
+<meta name="app-version" content="2026.12.08-61">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#FFFDF9">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,7 +13,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <!-- 보안: 아래 script-src 의 sha256 두 개는 이 파일 안 인라인 스크립트 두 덩어리의 해시. 스크립트를 고치면 해시도 다시 계산해서 바꿔야 앱이 열림 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-IPTHRSGmeYrNSOO3QK4KY36tTY/VnE+Mx7/hZB8FcZs=' 'sha256-vSxvy8k+bgdbBMaj66+y1TW5hNOuVigRzKdf4jaTBsI=' https://dapi.kakao.com https://*.kakaocdn.net https://*.daumcdn.net https://cdn.jsdelivr.net 'wasm-unsafe-eval'; connect-src 'self' https://wqzndhwuylzpgauoldpv.supabase.co wss://wqzndhwuylzpgauoldpv.supabase.co https://*.kakao.com https://*.kakaocdn.net https://*.daum.net https://*.daumcdn.net https://api.open-meteo.com https://archive-api.open-meteo.com https://cdn.jsdelivr.net https://fonts.googleapis.com https://fonts.gstatic.com; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; worker-src 'self' blob:; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-IPTHRSGmeYrNSOO3QK4KY36tTY/VnE+Mx7/hZB8FcZs=' 'sha256-G3DzoeAqGWV/+LtAasihNR4B8eV4LVPCJ3djl3P6kC0=' https://dapi.kakao.com https://*.kakaocdn.net https://*.daumcdn.net https://cdn.jsdelivr.net 'wasm-unsafe-eval'; connect-src 'self' https://wqzndhwuylzpgauoldpv.supabase.co wss://wqzndhwuylzpgauoldpv.supabase.co https://*.kakao.com https://*.kakaocdn.net https://*.daum.net https://*.daumcdn.net https://api.open-meteo.com https://archive-api.open-meteo.com https://cdn.jsdelivr.net https://paddle-model-ecology.bj.bcebos.com https://fonts.googleapis.com https://fonts.gstatic.com; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; worker-src 'self' blob:; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <title>커피로그</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1835,38 +1835,118 @@ async function openVisitEditor(cafeId, visitId, pre){
   openPage('pVisit');
 }
 /* 영수증 읽기 (폰 안에서만 처리, 사진은 어디로도 보내지 않음)
-   Tesseract.js(한국어)를 처음 쓸 때만 받아옴 (약 5MB, 이후엔 저장된 것 사용) */
-const TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/';
-let tessP = null, ocrWorker = null, ocrProg = null;
-function loadTess(){
-  if (window.Tesseract) return Promise.resolve();
-  if (tessP) return tessP;
-  tessP = new Promise((res, rej) => {
-    const sc = document.createElement('script');
-    sc.src = TESS + 'tesseract.min.js'; sc.integrity = 'sha384-2BQ3U3OdKOb0Uczxqr41I9UvZkzr4V9Hv8uSzMMZAlmhsFClvdZX5wi5fDCzG+tM'; sc.crossOrigin = 'anonymous';
-    sc.onload = res; sc.onerror = () => { tessP = null; rej(new Error('tess load')); };
-    document.head.appendChild(sc);
-  });
-  return tessP;
+   PaddleOCR 한국어 모델(글자 위치 찾기 + 한국어 글자 읽기)을 ONNX Runtime으로 폰에서 돌림
+   처음 한 번만 받아오고(약 30MB) 폰에 저장해 둠 */
+const ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/';
+const PADDLE = 'https://paddle-model-ecology.bj.bcebos.com/paddlex/official_inference_model/paddle3.0.0/';
+let ocrP = null, ocrMsg = null;
+function loadScript(src, integrity){
+  return new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = src; if (integrity) { sc.integrity = integrity; sc.crossOrigin = 'anonymous'; } sc.onload = res; sc.onerror = () => rej(new Error('load ' + src)); document.head.appendChild(sc); });
 }
-// 인식 잘 되게: 방향 바로잡고, 적당한 크기로, 흑백·대비 올리기
+function untar(buf){
+  const u = new Uint8Array(buf), files = {}, td = new TextDecoder(); let o = 0;
+  while (o + 512 <= u.length) {
+    const name = td.decode(u.subarray(o, o + 100)).replace(/\0[\s\S]*$/, ''); if (!name) break;
+    const size = parseInt(td.decode(u.subarray(o + 124, o + 136)).replace(/\0[\s\S]*$/, '').trim() || '0', 8), type = u[o + 156];
+    o += 512; if (type === 48 || type === 0) files[name] = u.slice(o, o + size); o += Math.ceil(size / 512) * 512;
+  }
+  return files;
+}
+const ocrDB = () => new Promise((res, rej) => { const r = indexedDB.open('cafe-map-ocr', 1); r.onupgradeneeded = () => r.result.createObjectStore('m'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+async function ocrCacheGet(k){ try { const d = await ocrDB(); return await new Promise(res => { const q = d.transaction('m').objectStore('m').get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); }); } catch { return null; } }
+async function ocrCachePut(k, v){ try { const d = await ocrDB(); await new Promise(res => { const t = d.transaction('m', 'readwrite'); t.objectStore('m').put(v, k); t.oncomplete = res; t.onerror = res; }); } catch {} }
+async function paddleModel(name, label){
+  const hit = await ocrCacheGet(name); if (hit) return hit;
+  const r = await fetch(PADDLE + name + '.tar'); if (!r.ok) throw new Error('model ' + r.status);
+  const total = +r.headers.get('content-length') || 0, rd = r.body.getReader(), parts = []; let got = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; if (ocrMsg && total) ocrMsg(`글자 읽기 준비 중… ${label} ${Math.round(got / total * 100)}% (처음 한 번만 받아요)`); }
+  const buf = new Uint8Array(got); let o = 0; for (const p of parts) { buf.set(p, o); o += p.length; }
+  const files = untar(buf.buffer), pick = end => Object.entries(files).find(([n]) => n.endsWith(end))?.[1];
+  const v = { onnx: pick('/inference.onnx'), yml: new TextDecoder().decode(pick('/inference.yml')) };
+  if (!v.onnx) throw new Error('model empty');
+  await ocrCachePut(name, v);
+  return v;
+}
+function ocrReady(){
+  if (ocrP) return ocrP;
+  ocrP = (async () => {
+    if (!window.ort) await loadScript(ORT + 'ort.wasm.min.js', 'sha384-epp8GDQUoLKx5qHa6SoDHKv7fSHILsEYk4uEsHdPRBztXEIVWCe/lhhrQJUBMZcf');
+    ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = ORT;
+    const d = await paddleModel('PP-OCRv5_mobile_det_onnx_infer', '1/2');
+    const r = await paddleModel('korean_PP-OCRv5_mobile_rec_onnx_infer', '2/2');
+    if (ocrMsg) ocrMsg('글자 읽기 준비 중…');
+    const det = await ort.InferenceSession.create(d.onnx, { executionProviders: ['wasm'] });
+    const rec = await ort.InferenceSession.create(r.onnx, { executionProviders: ['wasm'] });
+    const dict = [];
+    for (const l of r.yml.split('character_dict:\n')[1].split('\n')) {
+      const m = l.match(/^  - (.*)$/); if (!m) break; let c = m[1];
+      if (c.length >= 2 && c[0] === "'" && c.endsWith("'")) c = c.slice(1, -1).replace(/''/g, "'");
+      else if (c.length >= 2 && c[0] === '"' && c.endsWith('"')) { try { c = JSON.parse(c); } catch {} }
+      dict.push(c);
+    }
+    return { det, rec, dict: ['', ...dict, ' '] };
+  })();
+  ocrP.catch(() => { ocrP = null; });
+  return ocrP;
+}
+// 글자 위치 찾기: 확률 지도에서 덩어리를 찾아 상자로
+async function ocrDetect(m, cv, lim){
+  const W = cv.width, H = cv.height, sc = lim / Math.max(W, H);
+  const w = Math.max(32, Math.round(W * sc / 32) * 32), h = Math.max(32, Math.round(H * sc / 32) * 32);
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.drawImage(cv, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h).data, n = w * h, t = new Float32Array(3 * n), mean = [0.485, 0.456, 0.406], sd = [0.229, 0.224, 0.225];
+  for (let i = 0; i < n; i++) { t[i] = (d[i * 4 + 2] / 255 - mean[0]) / sd[0]; t[n + i] = (d[i * 4 + 1] / 255 - mean[1]) / sd[1]; t[2 * n + i] = (d[i * 4] / 255 - mean[2]) / sd[2]; }
+  const out = (await m.det.run({ x: new ort.Tensor('float32', t, [1, 3, h, w]) }))[m.det.outputNames[0]].data;
+  const bin = new Uint8Array(n); for (let i = 0; i < n; i++) bin[i] = out[i] > 0.3 ? 1 : 0;
+  const lab = new Int32Array(n), boxes = [], st = []; let k = 0;
+  for (let i = 0; i < n; i++) {
+    if (!bin[i] || lab[i]) continue; k++; lab[i] = k; st.push(i); let x0 = w, y0 = h, x1 = 0, y1 = 0, cnt = 0, sum = 0;
+    while (st.length) {
+      const j = st.pop(), jx = j % w, jy = (j / w) | 0; cnt++; sum += out[j];
+      if (jx < x0) x0 = jx; if (jx > x1) x1 = jx; if (jy < y0) y0 = jy; if (jy > y1) y1 = jy;
+      if (jx > 0 && bin[j - 1] && !lab[j - 1]) { lab[j - 1] = k; st.push(j - 1); }
+      if (jx < w - 1 && bin[j + 1] && !lab[j + 1]) { lab[j + 1] = k; st.push(j + 1); }
+      if (jy > 0 && bin[j - w] && !lab[j - w]) { lab[j - w] = k; st.push(j - w); }
+      if (jy < h - 1 && bin[j + w] && !lab[j + w]) { lab[j + w] = k; st.push(j + w); }
+    }
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1; if (Math.min(bw, bh) < 3 || sum / cnt < 0.6) continue;
+    const g = bw * bh * 1.5 / (2 * (bw + bh)); // 테두리 넉넉히 (DB unclip)
+    boxes.push({ x0: Math.max(0, (x0 - g) / w * W), y0: Math.max(0, (y0 - g) / h * H), x1: Math.min(W, (x1 + 1 + g) / w * W), y1: Math.min(H, (y1 + 1 + g) / h * H) });
+  }
+  return boxes;
+}
+// 한 줄 글자 읽기 (CTC)
+async function ocrRecog(m, cv, b){
+  const bw = b.x1 - b.x0, bh = b.y1 - b.y0, H = 48, W = Math.min(3200, Math.max(16, Math.ceil(bw * H / bh)));
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); x.drawImage(cv, b.x0, b.y0, bw, bh, 0, 0, W, H);
+  const d = x.getImageData(0, 0, W, H).data, n = W * H, t = new Float32Array(3 * n);
+  for (let i = 0; i < n; i++) { t[i] = d[i * 4 + 2] / 127.5 - 1; t[n + i] = d[i * 4 + 1] / 127.5 - 1; t[2 * n + i] = d[i * 4] / 127.5 - 1; }
+  const o = (await m.rec.run({ x: new ort.Tensor('float32', t, [1, 3, H, W]) }))[m.rec.outputNames[0]], T = o.dims[1], C = o.dims[2], p = o.data;
+  let s = '', prev = -1;
+  for (let i = 0; i < T; i++) { let mx = 0, mi = 0; for (let j = 0; j < C; j++) { const v = p[i * C + j]; if (v > mx) { mx = v; mi = j; } } if (mi && mi !== prev) s += m.dict[mi] || ''; prev = mi; }
+  return s.normalize('NFC').trim();
+}
+// 사진(캔버스) → 줄별 글자. 같은 높이의 조각은 한 줄로 묶음 (메뉴 이름 … 가격)
+async function ocrCanvas(cv, lim){
+  const m = await ocrReady();
+  const boxes = await ocrDetect(m, cv, lim), items = [];
+  for (let i = 0; i < boxes.length; i++) { if (ocrMsg) ocrMsg(`영수증 읽는 중… ${i + 1}/${boxes.length}`); const t = await ocrRecog(m, cv, boxes[i]); if (t) items.push({ ...boxes[i], t }); }
+  items.sort((a, b) => (a.y0 + a.y1) - (b.y0 + b.y1));
+  const lines = [];
+  for (const it of items) {
+    const L = lines[lines.length - 1], ih = it.y1 - it.y0;
+    if (L && Math.min(L.y1, it.y1) - Math.max(L.y0, it.y0) > 0.5 * Math.min(ih, L.y1 - L.y0)) { L.items.push(it); L.y0 = Math.min(L.y0, it.y0); L.y1 = Math.max(L.y1, it.y1); }
+    else lines.push({ y0: it.y0, y1: it.y1, items: [it] });
+  }
+  return lines.map(L => L.items.sort((a, b) => a.x0 - b.x0).map(x => x.t).join(' ')).join('\n');
+}
+// 사진 준비: 방향 바로잡고 긴 변 2000 이하로 (색은 그대로)
 async function prepReceipt(file){
   const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
-  const long = Math.max(bmp.width, bmp.height), sc = long > 2200 ? 2200 / long : long < 1000 ? 1000 / long : 1;
-  const w = Math.round(bmp.width * sc), h = Math.round(bmp.height * sc);
-  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-  const ctx = cv.getContext('2d'); ctx.drawImage(bmp, 0, 0, w, h); bmp.close?.();
-  const im = ctx.getImageData(0, 0, w, h), d = im.data, hist = new Uint32Array(256);
-  for (let i = 0; i < d.length; i += 4) { const g = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000 | 0; d[i] = g; hist[g]++; }
-  const n = w * h; let lo = 0, hi = 255, acc = 0;
-  for (; lo < 255; lo++) { acc += hist[lo]; if (acc > n * 0.02) break; }
-  acc = 0; for (; hi > 0; hi--) { acc += hist[hi]; if (acc > n * 0.02) break; }
-  const k = 255 / Math.max(1, hi - lo);
-  for (let i = 0; i < d.length; i += 4) { const g = Math.max(0, Math.min(255, (d[i] - lo) * k)); d[i] = d[i + 1] = d[i + 2] = g; }
-  ctx.putImageData(im, 0, 0);
-  const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
-  blob.w = w; blob.h = h;
-  return blob;
+  const long = Math.max(bmp.width, bmp.height), sc = long > 2000 ? 2000 / long : 1;
+  const cv = document.createElement('canvas'); cv.width = Math.round(bmp.width * sc); cv.height = Math.round(bmp.height * sc);
+  cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height); bmp.close?.();
+  return cv;
 }
 // 영수증 글자 → 메뉴·가격 (합계 줄이 있으면 합계, 없으면 메뉴 금액 합)
 function parseReceipt(text){
@@ -1888,22 +1968,9 @@ function parseReceipt(text){
   const sum = items.reduce((a, x) => a + x.amount, 0);
   return { items, total, price: total || sum, menu: [...new Set(items.map(x => x.name))].join(', ') };
 }
-async function ocrReady(){
-  await loadTess();
-  if (!ocrWorker) ocrWorker = await Tesseract.createWorker('kor', 1, {
-    workerPath: TESS + 'worker.min.js',
-    corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@7.0.0',
-    langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/kor@1.0.0/4.0.0_best_int',
-    logger: m => { if (ocrProg && m.status === 'recognizing text') ocrProg(Math.round(m.progress * 100)); },
-  });
-  return ocrWorker;
-}
-async function receiptOCR(file, onPct){
-  ocrProg = onPct;
-  const img = file instanceof Blob && file.w ? file : await prepReceipt(file);
-  const w = await ocrReady();
-  const { data } = await w.recognize(img);
-  return parseReceipt(data.text || '');
+async function receiptOCR(cv, onMsg){
+  ocrMsg = onMsg;
+  try { return parseReceipt(await ocrCanvas(cv, Math.min(1280, Math.max(640, Math.max(cv.width, cv.height))))); } finally { ocrMsg = null; }
 }
 // 표시한 부분만 읽기: 메뉴 칸은 줄마다 메뉴 하나, 가격 칸은 숫자
 const OCR_SKIP = /(합\s*계|총\s*액|결\s*제|부\s*가\s*세|과\s*세|면\s*세|공급가|카드|현금|승인|할\s*인|포인트|사업자|대표|전화|주소|영수증|일시|단가|수량|금액|상품명|품명|vat|total)/i;
@@ -1925,27 +1992,27 @@ function priceFromText(t){
   const last = a[a.length - 1], rest = a.slice(0, -1).reduce((x, y) => x + y, 0);
   return last === rest ? last : a.reduce((x, y) => x + y, 0); // 금액 줄 여러 개면 합, 마지막이 합계면 그것
 }
-async function ocrRegion(img, r){
-  const w = await ocrReady();
-  // 표시한 범위 그대로 읽음
-  const x0 = Math.max(0, r.x), y0 = Math.max(0, r.y), x1 = Math.min(1, r.x + r.w), y1 = Math.min(1, r.y + r.h);
-  const rect = { left: Math.round(x0 * img.w), top: Math.round(y0 * img.h), width: Math.round((x1 - x0) * img.w), height: Math.round((y1 - y0) * img.h) };
-  if (rect.width < 8 || rect.height < 8) return '';
-  const { data } = await w.recognize(img, { rectangle: rect });
-  return data.text || '';
+// 표시한 범위만 잘라서 읽기 (작으면 키워서)
+async function ocrRegion(cv, r){
+  const x0 = Math.max(0, r.x) * cv.width, y0 = Math.max(0, r.y) * cv.height, w = Math.min(1, r.x + r.w) * cv.width - x0, h = Math.min(1, r.y + r.h) * cv.height - y0;
+  if (w < 8 || h < 8) return '';
+  const sc = Math.max(1, Math.min(4, 640 / Math.max(w, h)));
+  const c = document.createElement('canvas'); c.width = Math.round(w * sc); c.height = Math.round(h * sc);
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(cv, x0, y0, w, h, 0, 0, c.width, c.height);
+  return await ocrCanvas(c, Math.min(1280, Math.max(320, Math.max(c.width, c.height))));
 }
 // 영수증 화면: 사진 위에 손가락으로 메뉴 칸·가격 칸을 끌어서 표시
 let scanState = null;
 function openScan(file){
   return new Promise(async resolve => {
     loading(true, '사진 준비 중…');
-    let img; try { img = await prepReceipt(file); } catch { loading(false); toast('사진을 열지 못했어요'); resolve(null); return; }
+    let img, url; try { img = await prepReceipt(file); url = URL.createObjectURL(await new Promise(r => img.toBlob(r, 'image/jpeg', 0.9))); } catch { loading(false); toast('사진을 열지 못했어요'); resolve(null); return; }
     loading(false);
     if (scanState?.url) URL.revokeObjectURL(scanState.url);
-    scanState = { img, url: URL.createObjectURL(img), box: { m: null, p: null }, mode: 'm', resolve };
+    scanState = { img, url, box: { m: null, p: null }, mode: 'm', resolve };
     const el = $('#scanImg'); el.src = scanState.url;
     drawScan(); openPage('pScan');
-    ocrReady().catch(() => {}); // 글자 데이터는 미리 받아 둠
+    ocrReady().catch(() => {}); // 글자 읽기 모델은 미리 받아 둠
   });
 }
 function drawScan(){
@@ -1994,19 +2061,19 @@ function scanDone(r){ const st = scanState; if (!st) return; scanState = null; c
   $('#scanModeP').onclick = () => { scanState.mode = 'p'; drawScan(); };
   $('#scanGo').onclick = async () => {
     const st = scanState; if (!st) return;
-    loading(true, '표시한 부분 읽는 중…');
+    loading(true, '표시한 부분 읽는 중…'); ocrMsg = t => loading(true, t);
     try {
       const menus = st.box.m ? menusFromText(await ocrRegion(st.img, st.box.m)) : null;
       const price = st.box.p ? priceFromText(await ocrRegion(st.img, st.box.p)) : null;
-      loading(false);
+      ocrMsg = null; loading(false);
       if ((menus && !menus.length) && !price) { toast('표시한 부분에서 글자를 못 읽었어요. 조금 넉넉하게 다시 표시해 주세요'); return; }
       scanDone({ menu: menus && menus.length ? menus.join(', ') : '', price: price || 0, total: 0, picked: true });
-    } catch (err) { loading(false); console.warn('ocr', err); toast(navigator.onLine === false ? '처음 한 번은 인터넷이 필요해요' : '읽지 못했어요. 다시 해 주세요'); }
+    } catch (err) { ocrMsg = null; loading(false); console.warn('ocr', err); toast(navigator.onLine === false ? '처음 한 번은 인터넷이 필요해요' : '읽지 못했어요. 다시 해 주세요'); }
   };
   $('#scanAuto').onclick = async () => {
     const st = scanState; if (!st) return;
     loading(true, '영수증 전체 읽는 중…');
-    try { const r = await receiptOCR(st.img, pct => loading(true, `영수증 읽는 중… ${pct}%`)); loading(false); scanDone(r); }
+    try { const r = await receiptOCR(st.img, t => loading(true, t)); loading(false); scanDone(r); }
     catch (err) { loading(false); console.warn('ocr', err); toast('읽지 못했어요. 다시 해 주세요'); }
   };
   $('#scanCancel').onclick = () => scanDone(null);
@@ -4510,7 +4577,7 @@ async function refreshAll(){
 /* =========================================================
    앱 업데이트 (홈 화면에 깔린 앱이 옛 화면을 붙잡고 있을 때)
    ========================================================= */
-const APP_VERSION = '2026.12.08-60'; // 고칠 때마다 올림
+const APP_VERSION = '2026.12.08-61'; // 고칠 때마다 올림
 // 새 버전 확인: 파일 맨 앞 2KB만 받아서 버전 표시만 읽음 (안 되면 전체를 받아 확인)
 async function latestVersion(){
   try {
